@@ -5,6 +5,7 @@ export type useSendAdapterArgs = {
   defaultFromAddress: string
   defaultFromName: string
   idempotencyKey?: string | ((message: SendEmailOptions) => string)
+  maxAttachmentBytes?: number
   scheduledAt?: string
   templateId?: string
   useSendUrl: string

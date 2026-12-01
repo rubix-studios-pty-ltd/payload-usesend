@@ -5,8 +5,11 @@ import {
   type useSendAdapterArgs,
   type useSendEmailAdapter,
   type useSendEmailOptions,
-  type useSendResponse,
 } from './types.js'
+import { mapAddresses, mapFromAddress } from './utils/addresses.js'
+import { mapAttachments } from './utils/attachments.js'
+import { UseSendError } from './utils/error.js'
+import { emailUrl, validateConfiguration, validateKey } from './utils/validation.js'
 
 export type { useSendAdapterArgs } from './types.js'
 
@@ -19,11 +22,14 @@ export const sendAdapter = (args: useSendAdapterArgs): useSendEmailAdapter => {
     defaultFromAddress,
     defaultFromName,
     idempotencyKey,
+    maxAttachmentBytes,
     scheduledAt,
     templateId,
     useSendUrl,
     variables,
   } = args
+
+  validateConfiguration(args)
 
   const url = emailUrl(useSendUrl)
 
@@ -35,7 +41,8 @@ export const sendAdapter = (args: useSendAdapterArgs): useSendEmailAdapter => {
       const sendEmailOptions = mapPayloadToUseSendEmail(
         defaultFromName,
         defaultFromAddress,
-        message
+        message,
+        maxAttachmentBytes
       )
 
       const payload = {
@@ -50,29 +57,40 @@ export const sendAdapter = (args: useSendAdapterArgs): useSendEmailAdapter => {
           ? idempotencyKey(message)
           : (idempotencyKey ?? randomUUID())
 
+      validateKey(key)
+
+      const body = JSON.stringify(payload)
       const res = await retryRequest(() =>
         fetch(url, {
-          body: JSON.stringify(payload),
+          body,
           headers: {
             Authorization: `Bearer ${apiKey}`,
             'Content-Type': 'application/json',
             'Idempotency-Key': key,
           },
           method: 'POST',
+          redirect: 'manual',
           signal: AbortSignal.timeout(30_000),
         })
       )
 
-      const data = (await res.json().catch(() => null)) as null | useSendResponse
+      const data: unknown = await res.json().catch(() => null)
 
-      if (res.ok && data && 'emailId' in data && typeof data.emailId === 'string') {
-        return data
+      if (res.ok) {
+        if (isRecord(data) && typeof data.emailId === 'string' && data.emailId.trim()) {
+          return { ...data, emailId: data.emailId }
+        }
+
+        throw new UseSendError('Invalid useSend success response', 502)
       }
 
       let formattedError = `Error sending email: ${res.status}`
 
-      if (data && 'error' in data) {
-        formattedError += ` ${data.error.code} - ${data.error.message}`
+      if (isRecord(data) && isRecord(data.error)) {
+        const { code, message } = data.error
+
+        if (typeof code === 'string' && code) formattedError += ` ${code}`
+        if (typeof message === 'string' && message) formattedError += ` - ${message}`
       }
 
       throw new UseSendError(formattedError, res.status)
@@ -85,17 +103,24 @@ export const sendAdapter = (args: useSendAdapterArgs): useSendEmailAdapter => {
 function mapPayloadToUseSendEmail(
   defaultFromName: string,
   defaultFromAddress: string,
-  message: SendEmailOptions
+  message: SendEmailOptions,
+  maxAttachmentBytes?: number
 ): useSendEmailOptions {
-  const emailOptions: Partial<useSendEmailOptions> = {
+  const to = mapAddresses(message.to, 'to')
+
+  if (!to) {
+    throw new UseSendError('At least one recipient is required in to', 400)
+  }
+
+  const emailOptions: useSendEmailOptions = {
     from: mapFromAddress(message.from, defaultFromName, defaultFromAddress),
     subject: message.subject,
-    to: mapAddresses(message.to),
+    to,
     headers: mapHeaders(message.headers),
   }
 
-  if (message.text?.toString().trim().length > 0) {
-    emailOptions.text = message.text
+  if (message.text?.toString().trim()) {
+    emailOptions.text = message.text.toString()
   } else {
     emailOptions.text = 'Please view this email in an HTML-compatible client.'
   }
@@ -105,97 +130,26 @@ function mapPayloadToUseSendEmail(
   }
 
   if (message.attachments?.length) {
-    emailOptions.attachments = mapAttachments(message.attachments)
+    emailOptions.attachments = mapAttachments(message.attachments, maxAttachmentBytes)
   }
 
   if (message.replyTo) {
-    emailOptions.replyTo = mapAddresses(message.replyTo)
+    emailOptions.replyTo = mapAddresses(message.replyTo, 'replyTo')
   }
 
   if (message.cc) {
-    emailOptions.cc = mapAddresses(message.cc)
+    emailOptions.cc = mapAddresses(message.cc, 'cc')
   }
 
   if (message.bcc) {
-    emailOptions.bcc = mapAddresses(message.bcc)
+    emailOptions.bcc = mapAddresses(message.bcc, 'bcc')
   }
 
-  return emailOptions as useSendEmailOptions
+  return emailOptions
 }
 
-function mapFromAddress(
-  address: SendEmailOptions['from'],
-  defaultFromName: string,
-  defaultFromAddress: string
-): useSendEmailOptions['from'] {
-  if (!address) {
-    return `${defaultFromName} <${defaultFromAddress}>`
-  }
-
-  if (typeof address === 'string') {
-    return address
-  }
-
-  return `${address.name} <${address.address}>`
-}
-
-function mapAddresses(addresses: SendEmailOptions['to']): useSendEmailOptions['to'] {
-  if (!addresses) {
-    return ''
-  }
-
-  if (typeof addresses === 'string') {
-    return addresses
-  }
-
-  if (Array.isArray(addresses)) {
-    return addresses.map((address) => (typeof address === 'string' ? address : address.address))
-  }
-
-  return [addresses.address]
-}
-
-function mapAttachments(
-  attachments: SendEmailOptions['attachments']
-): useSendEmailOptions['attachments'] {
-  if (!attachments) {
-    return []
-  }
-
-  if (attachments.length > 10) {
-    throw new UseSendError('Maximum of 10 attachments allowed', 400)
-  }
-
-  return attachments.map((attachment) => {
-    if (!attachment.filename || !attachment.content) {
-      throw new UseSendError('Attachment is missing filename or content', 400)
-    }
-
-    if (typeof attachment.content === 'string') {
-      return {
-        content: Buffer.from(attachment.content).toString('base64'),
-        filename: attachment.filename,
-      }
-    }
-
-    if (attachment.content instanceof Buffer) {
-      return {
-        content: attachment.content.toString('base64'),
-        filename: attachment.filename,
-      }
-    }
-
-    throw new UseSendError('Attachment content must be a string or a buffer', 400)
-  })
-}
-
-class UseSendError extends Error {
-  status: number
-
-  constructor(message: string, status: number) {
-    super(message)
-    this.status = status
-  }
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function mapHeaders(headers: SendEmailOptions['headers']): Record<string, string> | undefined {
@@ -242,7 +196,9 @@ async function retryRequest(request: () => Promise<Response>): Promise<Response>
       return response
     }
 
-    await sleep(retryDelay(response.headers.get('retry-after'), attempt))
+    const delay = retryDelay(response.headers.get('retry-after'), attempt)
+    await response.body?.cancel().catch(() => undefined)
+    await sleep(delay)
   }
 
   throw new Error('Email retries exhausted')
@@ -263,14 +219,4 @@ function retryDelay(header: null | string, attempt: number): number {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-function emailUrl(url: string): string {
-  let end = url.length
-
-  while (end > 0 && url[end - 1] === '/') {
-    end--
-  }
-
-  return `${url.slice(0, end)}/api/v1/emails`
 }
