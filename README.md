@@ -43,6 +43,7 @@ export default buildConfig({
 
     // Optional
     // idempotencyKey: () => crypto.randomUUID(),
+    // maxAttachmentBytes: 10 * 1024 * 1024,
     // scheduledAt: '2025-08-01T10:00:00Z',
     // templateId: 'template-uuid',
     // variables: { firstName: 'Vincent' },
@@ -65,16 +66,23 @@ await payload.sendEmail({
 })
 ```
 
-| Option               | Type                 | Required | Default | Description                      |
-| -------------------- | -------------------- | -------- | ------- | -------------------------------- |
-| `apiKey`             | `string`             | Yes      | -       | useSend API key                  |
-| `useSendUrl`         | `string`             | Yes      | -       | useSend base URL                 |
-| `defaultFromAddress` | `string`             | Yes      | -       | Default sender email             |
-| `defaultFromName`    | `string`             | Yes      | -       | Default sender name              |
-| `idempotencyKey`     | `string \| function` | No       | Auto    | Unique key reused across retries |
-| `scheduledAt`        | `string`             | No       | -       | ISO 8601 scheduled delivery date |
-| `templateId`         | `string`             | No       | -       | Email template ID                |
-| `variables`          | `object`             | No       | -       | Email template variables         |
+| Option               | Type                 | Required | Default | Description                         |
+| -------------------- | -------------------- | -------- | ------- | ----------------------------------- |
+| `apiKey`             | `string`             | Yes      | -       | useSend API key                     |
+| `useSendUrl`         | `string`             | Yes      | -       | useSend base URL                    |
+| `defaultFromAddress` | `string`             | Yes      | -       | Default sender email                |
+| `defaultFromName`    | `string`             | Yes      | -       | Default sender name                 |
+| `idempotencyKey`     | `string \| function` | No       | Auto    | Unique key per logical send         |
+| `maxAttachmentBytes` | `number`             | No       | -       | Total decoded attachment size limit |
+| `scheduledAt`        | `string`             | No       | -       | ISO 8601 scheduled delivery date    |
+| `templateId`         | `string`             | No       | -       | Email template ID                   |
+| `variables`          | `object`             | No       | -       | Email template variables            |
+
+## Notes
+
+- Idempotency keys default to a new UUID per send and are reused across internal retries. Use a stable callback for application-level retries. A static key is only appropriate for a single logical email; reusing it for different messages causes a conflict.
+- Configure the final useSend base URL directly. Redirects are not followed. Use HTTPS for remote deployments; HTTP remains supported for trusted self-hosted networks.
+- Attachments accept strings with an optional Node.js encoding or buffers. The optional size limit applies to their combined decoded byte length.
 
 ## License
 
