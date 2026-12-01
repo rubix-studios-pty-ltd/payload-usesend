@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+# [1.7.0](https://github.com/rubix-studios-pty-ltd/payload-usesend/compare/v1.6.7...v1.7.0) (2026-12-01)
+
+### Features
+
+* improve useSend delivery reliability and validation ([cc9cc20](https://github.com/rubix-studios-pty-ltd/payload-usesend/commit/cc9cc202bc18cea3d1aba737ca1aff0ad49d5ed0))
+
 ## [1.6.7](https://github.com/rubix-studios-pty-ltd/payload-usesend/compare/v1.6.6...v1.6.7) (2026-11-24)
 
 ### Bug Fixes
