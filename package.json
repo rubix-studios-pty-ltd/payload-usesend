@@ -76,7 +76,7 @@
     "typescript": "^7.0.2"
   },
   "peerDependencies": {
-    "payload": "^3.94.2 || ^4.0.0-beta.12"
+    "payload": "^3.94.2 || ^4.0.0-beta.13"
   },
   "engines": {
     "node": ">=24.22.3 <25 || >=26.13.1",
@@ -87,5 +87,5 @@
     "registry": "https://registry.npmjs.org/",
     "provenance": true
   },
-  "packageManager": "pnpm@12.26.0"
+  "packageManager": "pnpm@12.28.0"
 }
